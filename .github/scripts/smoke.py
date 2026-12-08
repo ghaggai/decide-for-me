@@ -26,6 +26,9 @@ def find(pattern, wait=60):
                 return text, (x1 + x2) // 2, (y1 + y2) // 2
         time.sleep(2)
     shot("failure")
+    log = adb("logcat", "-d")
+    keep = [l for l in log.splitlines() if re.search(r"AndroidRuntime|decideforme|FATAL", l)]
+    print("LOG:", *keep[-80:], sep="\n")
     raise SystemExit(f"not found on screen: {pattern}\n{xml}")
 
 def tap(pattern):
@@ -42,7 +45,7 @@ adb("logcat", "-c")
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 time.sleep(45)
 adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
-adb("shell", "am", "start", "-n", "com.ghaggai.decideforme/.MainActivity")
+print("START:", adb("shell", "am", "start", "-W", "-n", "com.ghaggai.decideforme/.MainActivity"))
 find(r"^Should I")
 shot("1-start")
 tap(r"^skip breakfast$")
