@@ -6,7 +6,9 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
@@ -46,6 +48,7 @@ class MainActivity : Activity() {
     private var draft = ""
     private var note = ""
     private var count = ""
+    private var countLabel: TextView? = null
 
     private val prefs by lazy { getSharedPreferences("app", Context.MODE_PRIVATE) }
 
@@ -122,6 +125,11 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = EditorInfo.IME_ACTION_GO
         }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { draft = s.toString() }
+        })
         field.setOnEditorActionListener { _, _, _ -> decide(field); true }
         content.addView(field, full())
         content.addView(button(if (busy) "Asking the universe…" else "Decide") { decide(field) }.apply {
@@ -135,12 +143,16 @@ class MainActivity : Activity() {
             })
             content.addView(label(if (decision.yes) "Do it." else "Don't. Do the other thing.", 20f))
             if (note.isNotEmpty()) content.addView(label(note, 16f))
-            if (count.isNotEmpty()) content.addView(label(count, 44f, bold = true))
+            countLabel = label(count, 44f, bold = true)
+            content.addView(countLabel)
             content.addView(label(decision.source, 12f))
             content.addView(button("Share") { ShareCard.share(this, decision) }, full())
         }
 
-        val pending = history.firstOrNull { it.followed == null }
+        // Give them time to act before asking whether they did.
+        val pending = history.firstOrNull {
+            it.followed == null && System.currentTimeMillis() - it.time > 5 * 60 * 1000
+        }
         if (pending != null && countdown == null && !busy) {
             val word = if (pending.yes) "YES" else "NO"
             content.addView(label("\nCheck in: “${pending.question}” got $word. Did you follow it?", 16f))
@@ -221,13 +233,13 @@ class MainActivity : Activity() {
         countdown = object : CountDownTimer(5000, 1000) {
             override fun onTick(left: Long) {
                 count = "Start in ${(left + 999) / 1000}"
-                if (!showingHistory) render()
+                countLabel?.text = count
             }
 
             override fun onFinish() {
                 count = "GO"
                 countdown = null
-                if (!showingHistory) render()
+                countLabel?.text = count
             }
         }
         render()
@@ -253,7 +265,11 @@ class MainActivity : Activity() {
 
     override fun onPause() { adView?.pause(); super.onPause() }
 
-    override fun onResume() { super.onResume(); adView?.resume() }
+    override fun onResume() {
+        super.onResume()
+        adView?.resume()
+        if (countdown == null && !busy) render()
+    }
 
     override fun onDestroy() {
         countdown?.cancel()
