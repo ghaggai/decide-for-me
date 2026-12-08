@@ -1,5 +1,8 @@
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths: ['Sources/**', 'Tests/**', 'install.sh', '.github/workflows/build.yml']
+  workflow_dispatch:
 jobs:
   mac:
     runs-on: macos-latest
