@@ -38,6 +38,10 @@ def shot(name):
 
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk")
 adb("logcat", "-c")
+# Slow emulators raise "isn't responding" pop-ups for system apps; hide them and let boot settle.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+time.sleep(45)
+adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
 adb("shell", "am", "start", "-n", "com.ghaggai.decideforme/.MainActivity")
 find(r"^Should I")
 shot("1-start")
