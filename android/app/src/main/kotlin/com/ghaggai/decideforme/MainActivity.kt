@@ -64,7 +64,6 @@ class MainActivity : Activity() {
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(adHolder, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = true
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
@@ -73,6 +72,8 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        // Needs the window's view to exist, so it must come after setContentView.
+        WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = true
         askConsent()
         render()
     }
