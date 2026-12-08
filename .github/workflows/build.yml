@@ -6,6 +6,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test
-        run: swiftc -o tests Sources/Decider.swift Tests/main.swift && ./tests
+        run: mkdir -p build && swiftc -o build/run-tests Sources/Decider.swift Tests/main.swift && ./build/run-tests
       - name: Build
         run: ./install.sh --build-only
