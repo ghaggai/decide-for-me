@@ -27,8 +27,10 @@ def find(pattern, wait=60):
         time.sleep(2)
     shot("failure")
     log = adb("logcat", "-d")
-    keep = [l for l in log.splitlines() if re.search(r"AndroidRuntime|decideforme|FATAL", l)]
-    print("LOG:", *keep[-80:], sep="\n")
+    keep = [l for l in log.splitlines()
+            if re.search(r"FATAL|AndroidRuntime: [^>ULCS]| ANR in|has died|(ActivityTaskManager|ActivityManager|WindowManager).*decideforme", l)]
+    print("DIAG:", *keep[:60], sep="\nDIAG: ")
+    print("DIAG: pid", subprocess.run(["adb", "shell", "pidof", "com.ghaggai.decideforme"], capture_output=True, text=True).stdout)
     raise SystemExit(f"not found on screen: {pattern}\n{xml}")
 
 def tap(pattern):
