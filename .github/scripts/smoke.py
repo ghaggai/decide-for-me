@@ -56,11 +56,12 @@ tap(r"^skip breakfast$")
 adb("shell", "input", "text", "skip%sbreakfast")
 tap(r"^Decide$")
 find(r"^(YES|NO)$")
-allow = find(r"^Allow$", wait=15, required=False)  # Android 13+ notification prompt
+find(r"^GO$")
+allow = find(r"^Allow$", wait=15, required=False)  # Android 13+ notification prompt, shown after GO
 print("PERMISSION PROMPT:", "shown, tapping Allow" if allow else "not shown")
 if allow:
     adb("shell", "input", "tap", str(allow[1]), str(allow[2]))
-find(r"^GO$")
+    find(r"^Share$")
 shot("2-answer")
 source = find(r"Beacon")[0]
 print("SOURCE:", source)

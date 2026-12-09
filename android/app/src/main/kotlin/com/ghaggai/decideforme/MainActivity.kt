@@ -276,7 +276,6 @@ class MainActivity : Activity() {
                 val decision = Decision(asked, yes, System.currentTimeMillis(), source)
                 save((listOf(decision) + history).take(100))
                 Notifier.scheduleCheckIn(this, decision)
-                askNotificationPermission()
                 current = decision
                 busy = false
                 startCountdown()
@@ -295,6 +294,7 @@ class MainActivity : Activity() {
                 count = "GO"
                 countdown = null
                 countLabel?.text = count
+                askNotificationPermission()  // only after they have seen the answer
             }
         }
         render()

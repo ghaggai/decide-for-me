@@ -98,10 +98,7 @@ final class Model: ObservableObject {
         save(Array(([decision] + history).prefix(100)))
         current = decision
         busy = false
-        if checkInReminders {
-            Notifier.requestPermission()
-            Notifier.scheduleCheckIn(decision)
-        }
+        if checkInReminders { Notifier.scheduleCheckIn(decision) }
         startCountdown()
     }
 
@@ -113,6 +110,7 @@ final class Model: ObservableObject {
                 if Task.isCancelled { return }
             }
             count = "GO"
+            if checkInReminders { Notifier.requestPermission() }  // only after they have seen the answer
         }
     }
 
