@@ -1,0 +1,65 @@
+name: DecideForMe
+options:
+  bundleIdPrefix: com.ghaggai
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  GoogleMobileAds:
+    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
+    from: 13.0.0
+  UserMessagingPlatform:
+    url: https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git
+    minVersion: 2.0.0
+    maxVersion: 9.0.0
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Google's public TEST ids. Release builds must override both with your own AdMob ids.
+    ADMOB_APP_ID: ca-app-pub-3940256099942544~1458002511
+    ADMOB_BANNER_ID: ca-app-pub-3940256099942544/2435281174
+targets:
+  DecideForMe:
+    type: application
+    platform: iOS
+    sources:
+      - ios/App
+      - Sources/Decider.swift
+    dependencies:
+      - package: GoogleMobileAds
+      - package: UserMessagingPlatform
+    info:
+      path: ios/Info.plist
+      properties:
+        CFBundleDisplayName: Decide For Me
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        GADApplicationIdentifier: $(ADMOB_APP_ID)
+        AdBannerID: $(ADMOB_BANNER_ID)
+        SKAdNetworkItems:
+          - SKAdNetworkIdentifier: cstr6suwn9.skadnetwork
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ghaggai.decideforme
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+  DecideForMeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ios/UITests]
+    dependencies:
+      - target: DecideForMe
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ghaggai.decideforme.uitests
+schemes:
+  DecideForMe:
+    build:
+      targets:
+        DecideForMe: all
+    test:
+      targets: [DecideForMeUITests]
