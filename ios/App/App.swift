@@ -183,8 +183,9 @@ struct ContentView: View {
                 .focused($typing)
                 .submitLabel(.go)
                 .accessibilityIdentifier("question")
-                .onSubmit { Task { await model.decide() } }
+                .onSubmit { typing = false; Task { await model.decide() } }
             Button(model.busy ? "Asking the universe…" : "Decide") {
+                typing = false
                 Task { await model.decide() }
             }
             .buttonStyle(.borderedProminent)

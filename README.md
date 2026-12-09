@@ -35,3 +35,19 @@ It uses Google's **test** ads. Before publishing:
 3. Create a signing key and build a release bundle (`.aab`). Never commit the key.
 4. Fill in `PRIVACY.md` and host it at a public link.
 5. Run the 12-tester, 14-day closed test, then apply for production.
+
+## iPhone app (in `ios/`)
+
+Same features as Android. The Xcode project is generated from `project.yml` with
+[XcodeGen](https://github.com/yonaskolb/XcodeGen), so it is never committed.
+
+On your Mac: `brew install xcodegen && xcodegen generate && open DecideForMe.xcodeproj`, then press Run.
+Every push also builds it on a simulated iPhone and saves screenshots to the `screenshots-ios` branch.
+
+It uses Google's **test** ads. To publish on the App Store:
+
+1. Join the Apple Developer Program (US$99 a year) and accept its agreements.
+2. Create an AdMob iOS app, then set `ADMOB_APP_ID` and `ADMOB_BANNER_ID` in `project.yml`.
+3. In Xcode, select your team under Signing, then Product > Archive > Distribute App.
+4. In App Store Connect: add screenshots, the privacy policy link and the privacy answers
+   (data linked to you: none; data used to track you: none unless you add personalised ads).
