@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.security.MessageDigest
+import java.util.Calendar
+import java.util.TimeZone
 
 data class Pulse(val value: String, val round: Int?)
 
@@ -59,6 +61,18 @@ object Logic {
     /** Follow-throughs in a row, newest first. Unanswered check-ins are skipped. */
     fun streak(history: List<Decision>): Int =
         history.mapNotNull { it.followed }.takeWhile { it }.size
+
+    /** The next time the clock reads [minuteOfDay] (minutes after midnight), strictly after [now]. */
+    fun nextNudge(now: Long, minuteOfDay: Int, zone: TimeZone = TimeZone.getDefault()): Long {
+        val c = Calendar.getInstance(zone)
+        c.timeInMillis = now
+        c.set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+        c.set(Calendar.MINUTE, minuteOfDay % 60)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        if (c.timeInMillis <= now) c.add(Calendar.DAY_OF_YEAR, 1)
+        return c.timeInMillis
+    }
 
     fun toJson(history: List<Decision>): String = JSONArray(history.map {
         JSONObject()

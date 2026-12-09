@@ -27,6 +27,19 @@ class LogicTest {
         assertEquals(0, Logic.streak(listOf(decision(false), decision(true))))
     }
 
+    @Test fun picksTheNextNudgeTime() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val midnight = java.util.Calendar.getInstance(utc).apply {
+            clear(); set(2026, java.util.Calendar.DECEMBER, 9)
+        }.timeInMillis
+        val hour = 3_600_000L
+        val day = 24 * hour
+        val now = midnight + 10 * hour
+        assertEquals(midnight + day + 9 * hour, Logic.nextNudge(now, 9 * 60, utc))
+        assertEquals(midnight + 11 * hour + 30 * 60_000, Logic.nextNudge(now, 11 * 60 + 30, utc))
+        assertEquals(midnight + day + 10 * hour, Logic.nextNudge(now, 10 * 60, utc))
+    }
+
     @Test fun savesAndLoads() {
         val history = listOf(decision(null, 1), decision(true, 2), decision(false, 3))
         assertEquals(history, Logic.fromJson(Logic.toJson(history)))

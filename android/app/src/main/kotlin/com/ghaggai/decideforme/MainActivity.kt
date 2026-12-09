@@ -2,6 +2,11 @@ package com.ghaggai.decideforme
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Build
+import android.text.format.DateFormat
+import android.widget.Switch
 import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
@@ -55,6 +60,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         history = Logic.fromJson(prefs.getString("history", "[]")!!)
+        Notifier.scheduleNudge(this)
 
         content = column().apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
         adHolder = FrameLayout(this)
@@ -167,6 +173,7 @@ class MainActivity : Activity() {
         content.addView(button("Back") { showingHistory = false; render() }, full())
         val week = history.filter { System.currentTimeMillis() - it.time < 7 * DateUtils.DAY_IN_MILLIS }
         content.addView(label("Last 7 days: ${week.size} decided, ${week.count { it.followed == true }} followed", 18f))
+        renderReminders()
         for (item in history) {
             val mark = when (item.followed) { true -> "followed"; false -> "not followed"; null -> "tap to check in" }
             val word = if (item.yes) "YES" else "NO"
@@ -188,6 +195,51 @@ class MainActivity : Activity() {
                 UserMessagingPlatform.showPrivacyOptionsForm(this) { }
             }, full())
         }
+    }
+
+    private fun renderReminders() {
+        content.addView(label("\nReminders", 18f, bold = true))
+        content.addView(Switch(this).apply {
+            text = "Ask if I did it, 30 minutes later"
+            isChecked = Notifier.checkInsOn(this@MainActivity)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean("checkins", on).apply()
+                if (on) askNotificationPermission(force = true)
+            }
+        }, full())
+        content.addView(Switch(this).apply {
+            text = "Daily nudge"
+            isChecked = Notifier.nudgeOn(this@MainActivity)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean("nudge", on).apply()
+                Notifier.scheduleNudge(this@MainActivity)
+                if (on) askNotificationPermission(force = true)
+                render()
+            }
+        }, full())
+        if (Notifier.nudgeOn(this)) {
+            val minute = Notifier.nudgeMinute(this)
+            val shown = DateFormat.getTimeFormat(this).format(
+                java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, minute / 60); set(java.util.Calendar.MINUTE, minute % 60) }.time
+            )
+            content.addView(button("Nudge time: $shown") {
+                TimePickerDialog(this, { _, h, m ->
+                    prefs.edit().putInt("nudgeMinute", h * 60 + m).apply()
+                    Notifier.scheduleNudge(this)
+                    render()
+                }, minute / 60, minute % 60, DateFormat.is24HourFormat(this)).show()
+            }, full())
+        }
+        content.addView(label("", 8f))
+    }
+
+    /** Android 13+ asks at runtime. Asked once automatically, again only when the person turns a reminder on. */
+    private fun askNotificationPermission(force: Boolean = false) {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        if (!force && prefs.getBoolean("askedNotifications", false)) return
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     private fun decide(field: EditText) {
@@ -223,6 +275,8 @@ class MainActivity : Activity() {
                 if (isDestroyed) return@runOnUiThread
                 val decision = Decision(asked, yes, System.currentTimeMillis(), source)
                 save((listOf(decision) + history).take(100))
+                Notifier.scheduleCheckIn(this, decision)
+                askNotificationPermission()
                 current = decision
                 busy = false
                 startCountdown()
@@ -254,6 +308,7 @@ class MainActivity : Activity() {
     }
 
     private fun checkIn(decision: Decision, followed: Boolean) {
+        Notifier.cancelCheckIn(this, decision.time)
         save(history.map { if (it.time == decision.time) it.copy(followed = followed) else it })
         if (current?.time == decision.time) current = null
         render()

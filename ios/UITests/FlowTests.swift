@@ -8,6 +8,11 @@ final class FlowTests: XCTestCase {
     }
 
     func testAskAnswerHistory() {
+        addUIInterruptionMonitor(withDescription: "notifications") { alert in
+            let allow = alert.buttons["Allow"]
+            if allow.exists { allow.tap(); return true }
+            return false
+        }
         let app = XCUIApplication()
         app.launch()
 
@@ -26,6 +31,10 @@ final class FlowTests: XCTestCase {
         print("SOURCE:", app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iPhone'")).firstMatch.label)
 
         app.buttons["history"].tap()
+        if !app.staticTexts["summary"].waitForExistence(timeout: 10) {
+            app.tap()  // lets the notification prompt handler run
+            app.buttons["history"].tap()
+        }
         XCTAssertTrue(app.staticTexts["summary"].waitForExistence(timeout: 10))
         sleep(12)  // let the test banner load
         shot("3-history")

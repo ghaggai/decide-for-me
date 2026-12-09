@@ -23,6 +23,26 @@ final class Model: ObservableObject {
     @Published var adsReady = false
     @Published var privacyChoicesNeeded = false
 
+    @Published var checkInReminders = UserDefaults.standard.object(forKey: "checkins") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(checkInReminders, forKey: "checkins")
+            if checkInReminders { Notifier.requestPermission() } else { Notifier.cancelAllCheckIns() }
+        }
+    }
+    @Published var dailyNudge = UserDefaults.standard.bool(forKey: "nudge") {
+        didSet {
+            UserDefaults.standard.set(dailyNudge, forKey: "nudge")
+            if dailyNudge { Notifier.requestPermission() }
+            Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
+        }
+    }
+    @Published var nudgeMinute = UserDefaults.standard.object(forKey: "nudgeMinute") as? Int ?? 9 * 60 {
+        didSet {
+            UserDefaults.standard.set(nudgeMinute, forKey: "nudgeMinute")
+            Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
+        }
+    }
+
     private let key = "history"
     private var countdown: Task<Void, Never>?
 
@@ -31,6 +51,7 @@ final class Model: ObservableObject {
            let saved = try? JSONDecoder().decode([Decision].self, from: data) {
             history = saved
         }
+        Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
         startConsent()
     }
 
@@ -77,6 +98,10 @@ final class Model: ObservableObject {
         save(Array(([decision] + history).prefix(100)))
         current = decision
         busy = false
+        if checkInReminders {
+            Notifier.requestPermission()
+            Notifier.scheduleCheckIn(decision)
+        }
         startCountdown()
     }
 
@@ -92,6 +117,7 @@ final class Model: ObservableObject {
     }
 
     func checkIn(_ decision: Decision, followed: Bool) {
+        Notifier.cancelCheckIn(decision)
         save(history.map { var item = $0; if item.id == decision.id { item.followed = followed }; return item })
         if current?.id == decision.id { current = nil }
     }
@@ -233,11 +259,39 @@ struct ContentView: View {
         }
     }
 
+    private var remindersView: some View {
+        VStack(spacing: 8) {
+            Text("Reminders").font(.headline).padding(.top, 8)
+            Toggle("Ask if I did it, 30 minutes later", isOn: $model.checkInReminders)
+            Toggle("Daily nudge", isOn: $model.dailyNudge)
+            if model.dailyNudge {
+                DatePicker("Nudge time", selection: nudgeTime, displayedComponents: .hourAndMinute)
+            }
+        }
+        .font(.callout)
+        .padding(.bottom, 8)
+    }
+
+    private var nudgeTime: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(
+                    bySettingHour: model.nudgeMinute / 60, minute: model.nudgeMinute % 60, second: 0, of: Date()
+                ) ?? Date()
+            },
+            set: {
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                model.nudgeMinute = (parts.hour ?? 9) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+
     private var historyView: some View {
         Group {
             Button("Back") { showHistory = false }.buttonStyle(.bordered)
             Text("Last 7 days: \(model.weekDecided) decided, \(model.weekFollowed) followed")
                 .accessibilityIdentifier("summary")
+            remindersView
             ForEach(model.history) { item in
                 VStack(spacing: 4) {
                     Text("\(item.question): \(item.yes ? "YES" : "NO")").font(.headline)
