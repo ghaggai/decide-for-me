@@ -26,7 +26,7 @@ def find(pattern, wait=60, required=True):
                 return text, (x1 + x2) // 2, (y1 + y2) // 2
         if "com.ghaggai.decideforme" in xml or not xml:
             pass
-        elif not adb("shell", "pidof", "com.ghaggai.decideforme").strip():
+        elif not subprocess.run(["adb", "shell", "pidof", "com.ghaggai.decideforme"], capture_output=True, text=True).stdout.strip():
             print("RELAUNCH: the app process died (emulator Google services restart)")
             adb("shell", "am", "start", "-n", "com.ghaggai.decideforme/.MainActivity")
         time.sleep(2)
