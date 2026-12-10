@@ -250,8 +250,11 @@ async function run(quick) {
     question: $('question').value, optionsText: $('options').value, now: Date.now(),
   };
   const pre = L.precheck(args);
-  if (pre.status === 'invalid') return setMessage(pre.message);
-  if (pre.status === 'limit') return setMessage(pre.message, true);
+  if (pre.status === 'invalid' || pre.status === 'limit') {
+    $('stage').hidden = true;
+    resetTimer();
+    return setMessage(pre.message, pre.status === 'limit');
+  }
   $('stage').hidden = false;
   resetTimer();
   $('gut').hidden = true;

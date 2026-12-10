@@ -59,3 +59,28 @@ It uses Google's **test** ads. To publish on the App Store:
 3. In Xcode, select your team under Signing, then Product > Archive > Distribute App.
 4. In App Store Connect: add screenshots, the privacy policy link and the privacy answers
    (data linked to you: none; data used to track you: none unless you add personalised ads).
+
+## Windows and Linux desktop app (in `desktop/`)
+
+An Electron app with the same features as the phone apps: yes/no and pick-one (2 to 8 options, also
+for group decisions), 5-second countdown, gut-check, daily limit, 2-minute start timer, stale-beacon
+warning, streak with milestones, check-in, history, share image, Quick flip, and four themes
+(Indigo, Sunset, Forest, Midnight). All themes are free and there are no ads (desktop ad networks are
+not practical). Closing the window keeps the app in the system tray, where it schedules the 30-minute
+check-in, the optional daily nudge and the timer-end notification. Quick flip: tray menu or
+Ctrl+Shift+D. Not built for desktop: shake and haptics. Home-screen widgets are not built anywhere.
+
+Download: open the Actions tab, pick the latest "desktop" run, and download the artifact
+`decide-for-me-windows` (installer `.exe`) or `decide-for-me-linux` (AppImage and `.deb`).
+
+- **Windows:** run `DecideForMe-Setup-<version>.exe`. The installer is **unsigned**, so Windows
+  SmartScreen will warn. Click "More info", then "Run anyway".
+- **Linux AppImage:** `chmod +x DecideForMe-<version>-linux.AppImage && ./DecideForMe-<version>-linux.AppImage`
+- **Linux .deb:** `sudo apt install ./DecideForMe-<version>-linux.deb`
+
+Develop: `cd desktop && npm install && npm start`. Tests: `npm test` (pure logic in `src/logic.js`).
+CI runs the tests, drives the real app under Xvfb with Playwright (screenshots go to the
+`screenshots-desktop` branch) and builds both installers.
+
+Not built (all platforms): the "Remove ads" purchase, which needs store products created in the
+Play and App Store consoles. TODO.

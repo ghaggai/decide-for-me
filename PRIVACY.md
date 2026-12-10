@@ -10,6 +10,8 @@ Effective date: [DATE]. Contact: [YOUR EMAIL].
   IP address, approximate location and ad interactions. See
   https://policies.google.com/technologies/partner-sites
   Where required, the app asks for your consent first.
+- The Windows and Linux desktop app has no ads and no analytics. Its data (history, settings) is a JSON file
+  in your user profile folder; uninstalling and deleting that folder removes it.
 - Reminders ("did you do it?" and an optional daily nudge) are scheduled on your device. They are not
   sent from a server, and you can turn them off in the app or in your phone's settings.
 - If you share a result, it goes only where you choose to send it.
