@@ -25,12 +25,20 @@ Use it for small, reversible choices, not for money, health or safety.
 Yes/no answer, 5-second countdown, check-in with streak, shareable image, and a banner ad on the
 history screen only.
 
+v2 features: stale-beacon warning, pick one of 2 to 8 options (also for group decisions), gut-check
+(Relieved / Disappointed), daily limit (3, 5, 10 or unlimited), 2-minute start timer, streak milestones,
+haptic tick, flip animation, shake to ask, Quick flip (button and launcher long-press shortcut) and four
+themes. Non-default themes are unlocked by watching a rewarded ad (Google test id; set `ADMOB_REWARDED_ID`
+for release). Home-screen widgets are not built: they cannot be tested without a device.
+
+TODO (not built): a "Remove ads" purchase needs Play Billing products created in the Play Console.
+
 Every push builds a test APK: open the Actions tab, pick the latest "android" run and download
 `decide-for-me-test-apk`.
 
 It uses Google's **test** ads. Before publishing:
 
-1. Create an AdMob account, then set `ADMOB_APP_ID` and `ADMOB_BANNER_ID` for the release build.
+1. Create an AdMob account, then set `ADMOB_APP_ID`, `ADMOB_BANNER_ID` and `ADMOB_REWARDED_ID` for the release build.
 2. Set up a consent message in AdMob (Privacy & messaging).
 3. Create a signing key and build a release bundle (`.aab`). Never commit the key.
 4. Fill in `PRIVACY.md` and host it at a public link.

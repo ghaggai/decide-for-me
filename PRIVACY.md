@@ -6,7 +6,7 @@ Effective date: [DATE]. Contact: [YOUR EMAIL].
   Uninstalling the app deletes them.
 - To get a random number, the app contacts the CU Randomness Beacon (random.colorado.edu).
   Your question is not sent. Like any web server, it can see your IP address.
-- The Android app shows ads using Google AdMob. Google may collect your device's advertising ID,
+- The Android app shows banner ads and, if you choose to unlock a theme, a rewarded ad using Google AdMob. Google may collect your device's advertising ID,
   IP address, approximate location and ad interactions. See
   https://policies.google.com/technologies/partner-sites
   Where required, the app asks for your consent first.
