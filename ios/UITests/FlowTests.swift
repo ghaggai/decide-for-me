@@ -14,7 +14,7 @@ final class FlowTests: XCTestCase {
             return false
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-dailyLimit", "0"] + extra
+        app.launchArguments = (extra.contains("-dailyLimit") ? [] : ["-dailyLimit", "0"]) + extra
         app.launch()
         return app
     }

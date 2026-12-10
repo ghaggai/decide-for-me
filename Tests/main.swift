@@ -69,7 +69,8 @@ check(quickMade.decision.label == "Quick flip" && quickMade.decision.lockKey == 
 // 4. daily limit
 var cal = Calendar(identifier: .gregorian)
 cal.timeZone = TimeZone(identifier: "UTC")!
-let noon = Date(timeIntervalSince1970: 1_800_000_000 - 1_800_000_000 % 86_400 + 12 * 3600)
+let noonSeconds: Int = 1_800_000_000 - 1_800_000_000 % 86_400 + 12 * 3600
+let noon = Date(timeIntervalSince1970: TimeInterval(noonSeconds))
 func entry(_ d: Date) -> Decision { Decision(question: "q", yes: true, date: d, source: "s") }
 let hist = [entry(noon), entry(noon.addingTimeInterval(-3600)), entry(noon.addingTimeInterval(-13 * 3600)), entry(noon.addingTimeInterval(-86_400))]
 check(Decider.decisionsToday(hist, now: noon, calendar: cal) == 2, "decisionsToday counts since local midnight")
