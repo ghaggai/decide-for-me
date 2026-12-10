@@ -24,6 +24,11 @@ def find(pattern, wait=60, required=True):
             if re.search(pattern, text, re.I):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1)))
                 return text, (x1 + x2) // 2, (y1 + y2) // 2
+        if "com.ghaggai.decideforme" in xml or not xml:
+            pass
+        elif not adb("shell", "pidof", "com.ghaggai.decideforme").strip():
+            print("RELAUNCH: the app process died (emulator Google services restart)")
+            adb("shell", "am", "start", "-n", "com.ghaggai.decideforme/.MainActivity")
         time.sleep(2)
     if not required:
         return None
