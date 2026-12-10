@@ -15,6 +15,7 @@ android {
         versionName = "1.0"
         manifestPlaceholders["admobAppId"] = providers.gradleProperty("ADMOB_APP_ID").get()
         buildConfigField("long", "CHECKIN_DELAY_MS", "1800000L")
+        buildConfigField("String", "REWARDED_ID", "\"${providers.gradleProperty("ADMOB_REWARDED_ID").get()}\"")
         buildConfigField("String", "BANNER_ID", "\"${providers.gradleProperty("ADMOB_BANNER_ID").get()}\"")
     }
 

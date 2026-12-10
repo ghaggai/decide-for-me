@@ -24,11 +24,11 @@ object Notifier {
     fun nudgeOn(context: Context) = prefs(context).getBoolean("nudge", false)
     fun nudgeMinute(context: Context) = prefs(context).getInt("nudgeMinute", 9 * 60)
 
-    private fun pending(context: Context, action: String, code: Int, question: String? = null, yes: Boolean = true) =
+    private fun pending(context: Context, action: String, code: Int, question: String? = null, yes: Boolean = true, answer: String? = null) =
         PendingIntent.getBroadcast(
             context, code,
             Intent(context, ReminderReceiver::class.java).setAction(action)
-                .putExtra("question", question).putExtra("yes", yes),
+                .putExtra("question", question).putExtra("yes", yes).putExtra("answer", answer),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -41,7 +41,7 @@ object Notifier {
         alarms(context).setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             decision.time + BuildConfig.CHECKIN_DELAY_MS,
-            pending(context, ACTION_CHECKIN, code(decision.time), decision.question, decision.yes),
+            pending(context, ACTION_CHECKIN, code(decision.time), Logic.labelOf(decision), decision.yes, Logic.resultOf(decision)),
         )
     }
 
@@ -59,6 +59,9 @@ object Notifier {
             intent,
         )
     }
+
+    fun timerDone(context: Context) =
+        show(context, 3, "Two minutes done", "Keep going or stop, your call.")
 
     fun show(context: Context, id: Int, title: String, text: String) {
         val manager = NotificationManagerCompat.from(context)
@@ -92,7 +95,7 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> Notifier.scheduleNudge(context)
             Notifier.ACTION_CHECKIN -> {
-                val word = if (intent.getBooleanExtra("yes", true)) "YES" else "NO"
+                val word = intent.getStringExtra("answer") ?: if (intent.getBooleanExtra("yes", true)) "YES" else "NO"
                 val question = intent.getStringExtra("question") ?: return
                 Notifier.show(
                     context, (System.currentTimeMillis() % 100000).toInt() + 10,
