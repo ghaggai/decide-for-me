@@ -15,7 +15,9 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'dfm-'));
   });
   try {
     const win = await app.firstWindow();
-    await win.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
+    win.on('console', (m) => console.log('[console]', m.text()));
+    win.on('pageerror', (e) => console.log('[pageerror]', e.message));
+    await win.waitForSelector('body[data-ready="1"]', { state: 'attached', timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(shots, name + '.png') });
     const waitGo = async () => {
       await win.waitForFunction(() => document.getElementById('countdown').textContent === 'GO', null, { timeout: 40000 });
