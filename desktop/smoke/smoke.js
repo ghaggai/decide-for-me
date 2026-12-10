@@ -20,7 +20,7 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'dfm-'));
     await win.waitForSelector('body[data-ready="1"]', { state: 'attached', timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(shots, name + '.png') });
     const waitGo = async () => {
-      await win.waitForFunction(() => document.getElementById('countdown').textContent === 'GO', null, { timeout: 40000 });
+      await win.waitForSelector('#countdown.go', { timeout: 40000 });
       await win.waitForTimeout(800);
     };
     await shot('01-home');
@@ -78,6 +78,8 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'dfm-'));
     // quick flip through the same path as the tray item and shortcut
     await win.click('#tab-decide');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('quick-flip'));
+    await win.waitForSelector('#stage-label:text-is("Quick flip")');
+    await win.waitForSelector('#countdown:not(.go)');
     await waitGo();
     if ((await win.textContent('#stage-label')).trim() !== 'Quick flip') throw new Error('quick flip label');
     await shot('12-quickflip');
