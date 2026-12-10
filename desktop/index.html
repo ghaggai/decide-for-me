@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decide For Me</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Decide For Me</h1>
+      <div id="streak" class="streak">Streak: 0</div>
+      <div id="milestone" class="milestone" hidden></div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button id="tab-decide" class="tab active" data-tab="decide" role="tab">Decide</button>
+      <button id="tab-history" class="tab" data-tab="history" role="tab">History</button>
+      <button id="tab-settings" class="tab" data-tab="settings" role="tab">Settings</button>
+    </nav>
+
+    <main>
+      <section id="view-decide" class="view">
+        <div id="checkin" class="card checkin" hidden>
+          <div id="checkin-text"></div>
+          <div class="row">
+            <button id="checkin-yes" class="btn small">I did it</button>
+            <button id="checkin-no" class="btn small ghost">I didn't</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="segmented" role="group" aria-label="Mode">
+            <button id="mode-yesno" class="seg active" aria-pressed="true">Yes / No</button>
+            <button id="mode-options" class="seg" aria-pressed="false">Pick one</button>
+          </div>
+
+          <label for="question" id="question-label">Should I&hellip;</label>
+          <input id="question" type="text" maxlength="200" autocomplete="off" placeholder="take a walk after lunch?">
+
+          <div id="options-wrap" hidden>
+            <label for="options">Options (2 to 8, separated by commas or new lines)</label>
+            <textarea id="options" rows="3" placeholder="rice, eggs, nothing"></textarea>
+            <div class="hint">Pasting names works too: this is also for group decisions.</div>
+          </div>
+
+          <div class="row">
+            <button id="decide" class="btn primary">Decide</button>
+            <button id="quick" class="btn ghost" title="Ctrl+Shift+D">Quick flip</button>
+          </div>
+          <div id="message" class="message" role="status" hidden></div>
+        </div>
+
+        <div id="stage" class="card stage" hidden>
+          <div id="stage-label" class="stage-label"></div>
+          <div id="countdown" class="countdown" aria-live="polite"></div>
+          <div id="answer" class="answer" hidden></div>
+          <div id="source" class="source"></div>
+          <div id="stale-note" class="note" hidden>The beacon looks stale. The answer still works: your device mixed in its own randomness.</div>
+          <div id="lock-note" class="note" hidden>You asked this within the last hour, so the same answer stands.</div>
+
+          <div id="gut" class="gut" hidden>
+            <div class="gut-title">How do you feel about this answer?</div>
+            <div class="row center">
+              <button id="gut-relieved" class="btn small">Relieved</button>
+              <button id="gut-disappointed" class="btn small ghost">Disappointed</button>
+            </div>
+            <div id="gut-note" class="note" hidden></div>
+          </div>
+
+          <div id="timer" class="timer" hidden>
+            <button id="timer-start" class="btn">Start 2-minute timer</button>
+            <div id="timer-run" hidden>
+              <span id="timer-clock" class="clock">02:00</span>
+              <button id="timer-stop" class="btn small ghost">Stop</button>
+            </div>
+            <div id="timer-done" class="note" hidden>Two minutes done. Keep going or stop, your call.</div>
+          </div>
+
+          <div id="share" class="row center" hidden>
+            <button id="share-save" class="btn small ghost">Save share image</button>
+            <button id="share-copy" class="btn small ghost">Copy share image</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-history" class="view" hidden>
+        <div class="card">
+          <h2>Reminders</h2>
+          <label class="check"><input id="rem-checkin" type="checkbox"> <span>Ask "did you follow it?" 30 minutes after an answer</span></label>
+          <label class="check"><input id="rem-nudge" type="checkbox"> <span>Daily nudge at</span>
+            <input id="nudge-time" type="time" value="20:00"></label>
+          <div class="hint">Reminders are notifications from this computer. The app keeps running in the tray when you close the window.</div>
+        </div>
+        <div class="card">
+          <h2>History</h2>
+          <div id="feeling-summary" class="summary">Relieved 0, disappointed 0</div>
+          <ul id="history-list" class="history"></ul>
+          <div id="history-empty" class="hint">Nothing decided yet.</div>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <div class="card">
+          <h2>Daily limit</h2>
+          <label for="daily-limit">New answers per day (Quick flip counts too)</label>
+          <select id="daily-limit">
+            <option value="3">3</option>
+            <option value="5">5</option>
+            <option value="10">10</option>
+            <option value="0">Unlimited</option>
+          </select>
+          <div id="today-count" class="hint"></div>
+        </div>
+        <div class="card">
+          <h2>Theme</h2>
+          <div id="themes" class="themes"></div>
+        </div>
+        <div class="card">
+          <h2>About</h2>
+          <p class="hint">Answers come from the CU Randomness Beacon (random.colorado.edu) mixed with your computer's own randomness. Use it for small, reversible choices, not for money, health or safety. Global shortcut: Ctrl+Shift+D for Quick flip (Cmd+Shift+D on a Mac).</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="src/renderer.js"></script>
+</body>
+</html>

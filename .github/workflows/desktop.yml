@@ -1,0 +1,77 @@
+name: desktop
+on:
+  push:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+defaults:
+  run:
+    working-directory: desktop
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/logic.test.js
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgbm1 libasound2t64 libnss3 libgtk-3-0t64 || true
+        working-directory: .
+      - name: Drive the real app
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" node smoke/smoke.js
+      - name: Save screenshots to the screenshots-desktop branch
+        if: always()
+        working-directory: .
+        run: |
+          [ -d desktop/shots ] || exit 0
+          cp -r desktop/shots "$RUNNER_TEMP/shots"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout -q --orphan screenshots-desktop
+          git rm -rqf .
+          cp "$RUNNER_TEMP"/shots/*.png .
+          git add -- *.png
+          git commit -qm "Desktop screenshots for ${GITHUB_SHA::7}"
+          git push -qf origin screenshots-desktop
+
+  package-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --linux AppImage deb --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decide-for-me-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --win nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decide-for-me-windows
+          path: desktop/dist/*.exe

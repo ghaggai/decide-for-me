@@ -1,0 +1,40 @@
+{
+  "name": "decide-for-me-desktop",
+  "productName": "Decide For Me",
+  "version": "2.0.0",
+  "description": "Yes/no and pick-one decisions, with randomness from the CU Randomness Beacon.",
+  "author": { "name": "ghaggai", "email": "ghaggai@users.noreply.github.com" },
+  "homepage": "https://github.com/ghaggai/decide-for-me",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/logic.test.js",
+    "smoke": "node smoke/smoke.js",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.ghaggai.decideforme.desktop",
+    "productName": "Decide For Me",
+    "directories": { "buildResources": "build", "output": "dist" },
+    "files": ["main.js", "preload.js", "index.html", "styles.css", "src/**/*", "build/icon.png", "package.json"],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "artifactName": "DecideForMe-${version}-linux.${ext}"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "artifactName": "DecideForMe-Setup-${version}.${ext}"
+    },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}
