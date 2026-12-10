@@ -13,7 +13,7 @@ enum Notifier {
     static func scheduleCheckIn(_ decision: Decision, after seconds: TimeInterval = 30 * 60) {
         let content = UNMutableNotificationContent()
         content.title = "Did you do it?"
-        content.body = "“\(decision.question)” got \(decision.yes ? "YES" : "NO"). Tap to check in."
+        content.body = "“\(decision.label)” got \(decision.answerText). Tap to check in."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
         center.add(UNNotificationRequest(identifier: "checkin-\(decision.id)", content: content, trigger: trigger))
@@ -42,5 +42,23 @@ enum Notifier {
         time.minute = minuteOfDay % 60
         let trigger = UNCalendarNotificationTrigger(dateMatching: time, repeats: true)
         center.add(UNNotificationRequest(identifier: "nudge", content: content, trigger: trigger))
+    }
+
+    /// Posts at zero of the 2-minute timer, if notifications are allowed.
+    static func scheduleTimer(seconds: TimeInterval) {
+        center.getNotificationSettings { settings in
+            let ok = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            guard ok else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Two minutes done"
+            content.body = "Keep going or stop, your call."
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+            center.add(UNNotificationRequest(identifier: "timer", content: content, trigger: trigger))
+        }
+    }
+
+    static func cancelTimer() {
+        center.removePendingNotificationRequests(withIdentifiers: ["timer"])
     }
 }

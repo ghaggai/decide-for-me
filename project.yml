@@ -17,6 +17,7 @@ settings:
     # Google's public TEST ids. Release builds must override both with your own AdMob ids.
     ADMOB_APP_ID: ca-app-pub-3940256099942544~1458002511
     ADMOB_BANNER_ID: ca-app-pub-3940256099942544/2435281174
+    ADMOB_REWARDED_ID: ca-app-pub-3940256099942544/1712485313
 targets:
   DecideForMe:
     type: application
@@ -37,6 +38,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         GADApplicationIdentifier: $(ADMOB_APP_ID)
         AdBannerID: $(ADMOB_BANNER_ID)
+        AdRewardedID: $(ADMOB_REWARDED_ID)
         SKAdNetworkItems:
           - SKAdNetworkIdentifier: cstr6suwn9.skadnetwork
     settings:
