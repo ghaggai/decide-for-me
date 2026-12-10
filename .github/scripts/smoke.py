@@ -60,11 +60,11 @@ def type_into(hint, text):
     hide_keyboard()
 
 def wait_go(prompt_wait=3):
+    # The Android 13+ notification prompt covers the screen at GO, so accept either.
+    hit = find(r"^(GO|Allow)$")
+    if hit[0] == "Allow":
+        adb("shell", "input", "tap", str(hit[1]), str(hit[2]))
     find(r"^GO$")
-    allow = find(r"^Allow$", wait=prompt_wait, required=False)
-    if allow:
-        adb("shell", "input", "tap", str(allow[1]), str(allow[2]))
-        time.sleep(1)
 
 PKG = "com.ghaggai.decideforme"
 adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk")
