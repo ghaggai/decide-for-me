@@ -1,27 +1,70 @@
 import SwiftUI
+import AppIntents
 import GoogleMobileAds
 import UserMessagingPlatform
 
-struct Decision: Codable, Identifiable, Equatable {
-    var id = UUID()
-    let question: String
-    let yes: Bool
-    let date: Date
-    let source: String
-    /// nil until the person checks in.
-    var followed: Bool?
+extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 0xFF) / 255,
+                  green: Double((hex >> 8) & 0xFF) / 255,
+                  blue: Double(hex & 0xFF) / 255)
+    }
 }
+
+extension Notification.Name {
+    static let deviceShaken = Notification.Name("deviceShaken")
+    static let quickFlipRequested = Notification.Name("quickFlipRequested")
+}
+
+// Shake: UIWindow sees motion events whichever view is first responder.
+extension UIWindow {
+    open override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        if motion == .motionShake { NotificationCenter.default.post(name: .deviceShaken, object: nil) }
+        super.motionEnded(motion, with: event)
+    }
+}
+
+// Quick flip from Siri / Shortcuts: sets a flag the app handles when it becomes active.
+struct QuickFlipIntent: AppIntent {
+    static var title: LocalizedStringResource = "Flip with Decide For Me"
+    static var openAppWhenRun: Bool = true
+
+    @MainActor func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set(true, forKey: "pendingQuickFlip")
+        NotificationCenter.default.post(name: .quickFlipRequested, object: nil)
+        return .result()
+    }
+}
+
+struct DecideShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: QuickFlipIntent(),
+                    phrases: ["Flip with \(.applicationName)"],
+                    shortTitle: "Quick flip",
+                    systemImageName: "die.face.5")
+    }
+}
+
+enum Mode: String { case yesno, options }
 
 @MainActor
 final class Model: ObservableObject {
     @Published var question = ""
+    @Published var optionsText = ""
+    @Published var mode: Mode = .yesno
     @Published var current: Decision?
     @Published var note = ""
     @Published var count = ""
     @Published var busy = false
+    @Published var staleNote = false
+    @Published var limitHit = false
     @Published var history: [Decision] = []
     @Published var adsReady = false
     @Published var privacyChoicesNeeded = false
+    @Published var timerRemaining: Int?
+    @Published var timerDone = false
+    @Published var adMessage = ""
+    @Published var adLoading = false
 
     @Published var checkInReminders = UserDefaults.standard.object(forKey: "checkins") as? Bool ?? true {
         didSet {
@@ -42,20 +85,41 @@ final class Model: ObservableObject {
             Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
         }
     }
+    @Published var dailyLimit = UserDefaults.standard.object(forKey: "dailyLimit") != nil
+        ? UserDefaults.standard.integer(forKey: "dailyLimit") : Decider.defaultDailyLimit {
+        didSet { UserDefaults.standard.set(dailyLimit, forKey: "dailyLimit") }
+    }
+    @Published var themeId = UserDefaults.standard.string(forKey: "theme") ?? "indigo" {
+        didSet { UserDefaults.standard.set(themeId, forKey: "theme") }
+    }
+    @Published var unlocked: [String] = UserDefaults.standard.stringArray(forKey: "unlockedThemes") ?? ["indigo"]
 
     private let key = "history"
     private var countdown: Task<Void, Never>?
+    private var timer: Task<Void, Never>?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode([Decision].self, from: data) {
             history = saved
         }
+        if !unlocked.contains(themeId) { themeId = "indigo" }
         Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
         startConsent()
     }
 
-    var streak: Int { history.compactMap(\.followed).prefix(while: { $0 }).count }
+    var theme: ThemeSpec { Decider.theme(id: themeId) }
+    var streak: Int { Decider.streak(history) }
+    var parsedOptions: [String] { Decider.parseOptions(optionsText) }
+    var canDecide: Bool {
+        mode == .options ? Decider.optionsValid(parsedOptions) : !Decider.normalize(question).isEmpty
+    }
+
+    /// Test hook: `-timerSeconds 5` shortens the 2-minute timer in UI tests.
+    private var timerLength: Int {
+        let override = UserDefaults.standard.integer(forKey: "timerSeconds")
+        return override > 0 ? override : Decider.timerSeconds
+    }
 
     /// Asked for a check-in only after they've had time to act.
     var pending: Decision? {
@@ -67,39 +131,79 @@ final class Model: ObservableObject {
         history.filter { Date().timeIntervalSince($0.date) < 7 * 86_400 && $0.followed == true }.count
     }
 
-    func decide() async {
-        let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        let wanted = Decider.normalize(asked)
-        guard !wanted.isEmpty, !busy else { return }
+    private var seen: BeaconSeen? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "beaconSeen") else { return nil }
+            return try? JSONDecoder().decode(BeaconSeen.self, from: data)
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: "beaconSeen")
+            }
+        }
+    }
+
+    func decide(quick: Bool = false) async {
+        guard !busy else { return }
         countdown?.cancel()
+        stopTimer()
         count = ""
         note = ""
+        staleNote = false
+        limitHit = false
 
-        // No re-rolling: the first answer stands for an hour.
-        if let earlier = history.first(where: {
-            Decider.normalize($0.question) == wanted && Date().timeIntervalSince($0.date) < Decider.lockSeconds
-        }) {
-            current = earlier
-            note = "You already asked this. The first answer stands."
+        let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        var chosenOptions: [String]?
+        if !quick {
+            if mode == .options {
+                let parsed = parsedOptions
+                guard Decider.optionsValid(parsed) else { return }
+                chosenOptions = parsed
+            } else {
+                guard !Decider.normalize(asked).isEmpty else { return }
+            }
+            // No re-rolling: the first answer stands for an hour. Repeats do not count toward the limit.
+            let wanted = Decider.lockKey(question: asked, options: chosenOptions)
+            if let earlier = history.first(where: {
+                $0.lockKey == wanted && Date().timeIntervalSince($0.date) < Decider.lockSeconds
+            }) {
+                current = earlier
+                note = "You already asked this. The first answer stands."
+                return
+            }
+        }
+
+        if Decider.limitReached(limit: dailyLimit, history: history, now: Date()) {
+            current = nil
+            limitHit = true
             return
         }
 
         busy = true
         current = nil
         let pulse = await Decider.fetchPulse()
-        let yes = Decider.answer(beacon: pulse?.value, salt: Decider.newSalt(), question: wanted)
-        let source: String
-        if let pulse {
-            source = "CU Randomness Beacon" + (pulse.round.map { " round \($0)" } ?? "") + " + your iPhone"
-        } else {
-            source = "Beacon unreachable, used your iPhone's randomness only"
-        }
-        let decision = Decision(question: asked, yes: yes, date: Date(), source: source, followed: nil)
-        save(Array(([decision] + history).prefix(100)))
-        current = decision
+        let made = Decider.make(question: asked, options: chosenOptions, quick: quick, pulse: pulse,
+                                device: "iPhone", seen: seen, now: Date(), salt: Decider.newSalt())
+        seen = made.seen
+        staleNote = made.stale
+        save(Array(([made.decision] + history).prefix(100)))
+        current = made.decision
         busy = false
-        if checkInReminders { Notifier.scheduleCheckIn(decision) }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if checkInReminders { Notifier.scheduleCheckIn(made.decision) }
         startCountdown()
+    }
+
+    /// Shake: ask the current question, or Quick flip when nothing is typed.
+    func shake() async {
+        let empty = mode == .options ? parsedOptions.isEmpty : Decider.normalize(question).isEmpty
+        if empty || !canDecide { await decide(quick: true) } else { await decide() }
+    }
+
+    func consumeQuickFlip() async {
+        guard UserDefaults.standard.bool(forKey: "pendingQuickFlip") else { return }
+        UserDefaults.standard.set(false, forKey: "pendingQuickFlip")
+        await decide(quick: true)
     }
 
     private func startCountdown() {
@@ -114,10 +218,43 @@ final class Model: ObservableObject {
         }
     }
 
+    func feel(_ value: String) {
+        guard let shown = current else { return }
+        save(history.map { var item = $0; if item.id == shown.id { item.feeling = value }; return item })
+        current?.feeling = value
+    }
+
     func checkIn(_ decision: Decision, followed: Bool) {
         Notifier.cancelCheckIn(decision)
         save(history.map { var item = $0; if item.id == decision.id { item.followed = followed }; return item })
         if current?.id == decision.id { current = nil }
+    }
+
+    func startTimer() {
+        stopTimer()
+        let length = timerLength
+        timerRemaining = length
+        Notifier.scheduleTimer(seconds: TimeInterval(length))
+        let end = Date().addingTimeInterval(TimeInterval(length))
+        timer = Task {
+            while !Task.isCancelled {
+                let left = Int(end.timeIntervalSinceNow.rounded(.up))
+                if left <= 0 { break }
+                timerRemaining = left
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            if Task.isCancelled { return }
+            timerRemaining = nil
+            timerDone = true
+        }
+    }
+
+    func stopTimer() {
+        timer?.cancel()
+        timer = nil
+        timerRemaining = nil
+        timerDone = false
+        Notifier.cancelTimer()
     }
 
     private func save(_ updated: [Decision]) {
@@ -125,6 +262,53 @@ final class Model: ObservableObject {
         if let data = try? JSONEncoder().encode(updated) {
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+
+    // Themes
+
+    func select(_ id: String) {
+        if unlocked.contains(id) { themeId = id }
+    }
+
+    func unlock(_ id: String) {
+        if !unlocked.contains(id) { unlocked.append(id) }
+        UserDefaults.standard.set(unlocked, forKey: "unlockedThemes")
+        themeId = id
+    }
+
+    /// Rewarded ad (Google test id from Info.plist), requested only after consent allows ads.
+    /// If it cannot load, the theme stays locked.
+    func watchAd(toUnlock id: String) {
+        adMessage = ""
+        guard adsReady else {
+            adMessage = "Ads are not available right now, so the theme stays locked."
+            return
+        }
+        guard let unit = Bundle.main.object(forInfoDictionaryKey: "AdRewardedID") as? String, !unit.isEmpty else {
+            adMessage = "No rewarded ad is configured, so the theme stays locked."
+            return
+        }
+        adLoading = true
+        RewardedAd.load(with: unit, request: Request()) { [weak self] ad, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.adLoading = false
+                guard let ad else {
+                    self.adMessage = "The ad could not load, so the theme stays locked. Try again later."
+                    return
+                }
+                ad.present(from: Model.topViewController) {
+                    Task { @MainActor in self.unlock(id) }
+                }
+            }
+        }
+    }
+
+    static var topViewController: UIViewController? {
+        var vc = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+        while let next = vc?.presentedViewController { vc = next }
+        return vc
     }
 
     // Ads are requested only after Google's consent flow allows it.
@@ -164,10 +348,20 @@ struct ShareCardView: View {
 
     var body: some View {
         VStack(spacing: 40) {
-            Text("Should I \(decision.question.trimmingCharacters(in: CharacterSet(charactersIn: "? ")))?")
-                .font(.system(size: 60)).lineLimit(3)
-            Text("The universe says").font(.system(size: 44))
-            Text(decision.yes ? "YES" : "NO").font(.system(size: 260, weight: .black))
+            if decision.isOptions {
+                if !decision.question.isEmpty {
+                    Text(decision.question).font(.system(size: 60)).lineLimit(3)
+                }
+                Text("The universe picked").font(.system(size: 44))
+                Text(decision.chosenText).font(.system(size: 150, weight: .black)).minimumScaleFactor(0.3).lineLimit(3)
+            } else {
+                if !decision.isQuick {
+                    Text("Should I \(decision.question.trimmingCharacters(in: CharacterSet(charactersIn: "? ")))?")
+                        .font(.system(size: 60)).lineLimit(3)
+                }
+                Text("The universe says").font(.system(size: 44))
+                Text(decision.yes ? "YES" : "NO").font(.system(size: 260, weight: .black))
+            }
             Text("Decide For Me").font(.system(size: 40))
         }
         .multilineTextAlignment(.center)
@@ -178,72 +372,212 @@ struct ShareCardView: View {
     }
 }
 
+struct ThemedButton: ButtonStyle {
+    let theme: ThemeSpec
+    var prominent = true
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .foregroundColor(prominent ? Color(hex: theme.onAccent) : Color(hex: theme.text))
+            .background(prominent ? Color(hex: theme.accent) : Color(hex: theme.text).opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// Result text that flips in (about 0.5 s).
+struct FlipText: View {
+    let text: String
+    let color: Color
+    let size: CGFloat
+    @State private var shown = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, weight: .black, design: .rounded))
+            .foregroundColor(color)
+            .minimumScaleFactor(0.4)
+            .lineLimit(2)
+            .rotation3DEffect(.degrees(shown ? 0 : 90), axis: (x: 1, y: 0, z: 0))
+            .scaleEffect(shown ? 1 : 0.6)
+            .opacity(shown ? 1 : 0.01)
+            .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) { shown = true } }
+            .accessibilityIdentifier("answer")
+    }
+}
+
+enum Screen { case decide, history, themes }
+
 struct ContentView: View {
     @StateObject private var model = Model()
-    @State private var showHistory = false
+    @State private var screen = Screen.decide
     @FocusState private var typing: Bool
+
+    private var theme: ThemeSpec { model.theme }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 14) {
-                    if showHistory { historyView } else { decideView }
+                    switch screen {
+                    case .decide: decideView
+                    case .history: historyView
+                    case .themes: themesView
+                    }
                 }
                 .padding(20)
             }
-            if showHistory && model.adsReady {
+            if screen == .history && model.adsReady {
                 BannerAd().frame(width: 320, height: 50)
             }
         }
+        .foregroundColor(Color(hex: theme.text))
+        .background(Color(hex: theme.background).ignoresSafeArea())
+        .tint(Color(hex: theme.accent))
+        .preferredColorScheme(theme.dark ? .dark : .light)
+        .onReceive(NotificationCenter.default.publisher(for: .deviceShaken)) { _ in
+            guard screen == .decide else { return }
+            typing = false
+            Task { await model.shake() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.consumeQuickFlip() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .quickFlipRequested)) { _ in
+            screen = .decide
+            Task { await model.consumeQuickFlip() }
+        }
+        .onAppear { Task { await model.consumeQuickFlip() } }
     }
 
     private var decideView: some View {
         Group {
             Text("Streak: \(model.streak)").font(.callout)
+            if let milestone = Decider.milestoneText(model.streak) {
+                Text(milestone).font(.callout.bold()).foregroundColor(Color(hex: theme.accent))
+                    .accessibilityIdentifier("milestone")
+            }
             Text("Should I…").font(.title.bold())
-            TextField("skip breakfast", text: $model.question)
+
+            Picker("Mode", selection: $model.mode) {
+                Text("Yes or no").tag(Mode.yesno)
+                Text("Pick one").tag(Mode.options)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("mode")
+
+            TextField(model.mode == .options ? "what to eat (optional)" : "skip breakfast", text: $model.question)
                 .textFieldStyle(.roundedBorder)
                 .font(.title3)
                 .focused($typing)
                 .submitLabel(.go)
                 .accessibilityIdentifier("question")
                 .onSubmit { typing = false; Task { await model.decide() } }
-            Button(model.busy ? "Asking the universe…" : "Decide") {
-                typing = false
-                Task { await model.decide() }
+
+            if model.mode == .options {
+                TextField("Options, comma separated (2 to 8)", text: $model.optionsText, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .focused($typing)
+                    .accessibilityIdentifier("options")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(model.busy || Decider.normalize(model.question).isEmpty)
-            .accessibilityIdentifier("decide")
+
+            HStack {
+                Button(model.busy ? "Asking the universe…" : "Decide") {
+                    typing = false
+                    Task { await model.decide() }
+                }
+                .buttonStyle(ThemedButton(theme: theme))
+                .disabled(model.busy || !model.canDecide)
+                .accessibilityIdentifier("decide")
+                Button("Quick flip") {
+                    typing = false
+                    Task { await model.decide(quick: true) }
+                }
+                .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                .disabled(model.busy)
+                .accessibilityIdentifier("quickflip")
+            }
+
+            if model.limitHit {
+                Text(Decider.limitMessage).font(.title3.bold()).accessibilityIdentifier("limit")
+            }
 
             if let decision = model.current {
-                Text(decision.yes ? "YES" : "NO")
-                    .font(.system(size: 96, weight: .black, design: .rounded))
-                    .foregroundColor(decision.yes ? .green : .red)
-                    .accessibilityIdentifier("answer")
-                Text(decision.yes ? "Do it." : "Don't. Do the other thing.").font(.title3)
-                if !model.note.isEmpty { Text(model.note).font(.callout) }
-                Text(model.count).font(.system(size: 44, weight: .bold)).accessibilityIdentifier("count")
-                Text(decision.source).font(.caption).foregroundColor(.secondary)
-                shareButton(decision)
+                result(decision)
             }
 
             if let pending = model.pending, !model.busy {
-                let word = pending.yes ? "YES" : "NO"
-                Text("Check in: “\(pending.question)” got \(word). Did you follow it?")
+                Text("Check in: “\(pending.label)” got \(pending.answerText). Did you follow it?")
                     .multilineTextAlignment(.center).padding(.top)
                 HStack {
                     Button("I did") { model.checkIn(pending, followed: true) }
                     Button("I didn't") { model.checkIn(pending, followed: false) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(ThemedButton(theme: theme, prominent: false))
             }
-            Button("History") { typing = false; showHistory = true }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("history")
+            HStack {
+                Button("History") { typing = false; screen = .history }
+                    .accessibilityIdentifier("history")
+                Button("Themes") { typing = false; screen = .themes }
+                    .accessibilityIdentifier("themes")
+            }
+            .buttonStyle(ThemedButton(theme: theme, prominent: false))
         }
         .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder private func result(_ decision: Decision) -> some View {
+        if decision.isOptions {
+            FlipText(text: decision.chosenText, color: Color(hex: theme.accent), size: 56).id(decision.id)
+        } else {
+            FlipText(text: decision.yes ? "YES" : "NO",
+                     color: Color(hex: decision.yes ? theme.yes : theme.no), size: 96).id(decision.id)
+            Text(decision.yes ? "Do it." : "Don't. Do the other thing.").font(.title3)
+        }
+        if decision.isQuick { Text("Quick flip").font(.callout) }
+        if !model.note.isEmpty { Text(model.note).font(.callout) }
+        if model.staleNote {
+            Text(Decider.staleNote).font(.callout).accessibilityIdentifier("stalenote")
+        }
+        Text(model.count).font(.system(size: 44, weight: .bold)).accessibilityIdentifier("count")
+        Text(decision.source).font(.caption).opacity(0.75)
+
+        if decision.timerEligible { timerView }
+        if model.count == "GO" || decision.feeling != nil { gutCheck(decision) }
+        shareButton(decision)
+    }
+
+    @ViewBuilder private var timerView: some View {
+        if let left = model.timerRemaining {
+            HStack {
+                Text(Decider.clock(left)).font(.title2.monospacedDigit().bold())
+                    .accessibilityIdentifier("timerclock")
+                Button("Stop") { model.stopTimer() }
+                    .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                    .accessibilityIdentifier("timerstop")
+            }
+        } else if model.timerDone {
+            Text(Decider.timerDoneMessage).font(.headline).accessibilityIdentifier("timerdone")
+        } else {
+            Button("Start 2-minute timer") { model.startTimer() }
+                .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                .accessibilityIdentifier("timer")
+        }
+    }
+
+    @ViewBuilder private func gutCheck(_ decision: Decision) -> some View {
+        if decision.feeling == nil {
+            Text("How do you feel about this answer?").font(.callout)
+            HStack {
+                Button("Relieved") { model.feel("relieved") }.accessibilityIdentifier("relieved")
+                Button("Disappointed") { model.feel("disappointed") }.accessibilityIdentifier("disappointed")
+            }
+            .buttonStyle(ThemedButton(theme: theme, prominent: false))
+        } else if decision.feeling == "disappointed" {
+            Text(Decider.disappointedNote).font(.callout).accessibilityIdentifier("feelnote")
+        }
     }
 
     @ViewBuilder private func shareButton(_ decision: Decision) -> some View {
@@ -259,12 +593,17 @@ struct ContentView: View {
 
     private var remindersView: some View {
         VStack(spacing: 8) {
-            Text("Reminders").font(.headline).padding(.top, 8)
+            Text("Settings").font(.headline).padding(.top, 8)
             Toggle("Ask if I did it, 30 minutes later", isOn: $model.checkInReminders)
             Toggle("Daily nudge", isOn: $model.dailyNudge)
             if model.dailyNudge {
                 DatePicker("Nudge time", selection: nudgeTime, displayedComponents: .hourAndMinute)
             }
+            Picker("Daily limit", selection: $model.dailyLimit) {
+                ForEach(Decider.dailyLimitChoices, id: \.self) { Text(Decider.limitName($0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text("Daily limit: \(Decider.limitName(model.dailyLimit))").font(.caption)
         }
         .font(.callout)
         .padding(.bottom, 8)
@@ -286,21 +625,25 @@ struct ContentView: View {
 
     private var historyView: some View {
         Group {
-            Button("Back") { showHistory = false }.buttonStyle(.bordered)
+            Button("Back") { screen = .decide }.buttonStyle(ThemedButton(theme: theme, prominent: false))
             Text("Last 7 days: \(model.weekDecided) decided, \(model.weekFollowed) followed")
                 .accessibilityIdentifier("summary")
+            if let feelings = Decider.feelingSummary(model.history) {
+                Text(feelings).accessibilityIdentifier("feelings")
+            }
             remindersView
             ForEach(model.history) { item in
                 VStack(spacing: 4) {
-                    Text("\(item.question): \(item.yes ? "YES" : "NO")").font(.headline)
+                    Text("\(item.label): \(item.answerText)").font(.headline)
                     Text(item.date, style: .relative) + Text(" ago · ") +
                         Text(item.followed == nil ? "not checked in" : (item.followed! ? "followed" : "not followed"))
+                    if let feeling = item.feeling { Text(feeling.capitalized) }
                     if item.followed == nil {
                         HStack {
                             Button("I did") { model.checkIn(item, followed: true) }
                             Button("I didn't") { model.checkIn(item, followed: false) }
                         }
-                        .buttonStyle(.bordered).font(.callout)
+                        .buttonStyle(ThemedButton(theme: theme, prominent: false)).font(.callout)
                     }
                 }
                 .font(.callout)
@@ -311,6 +654,49 @@ struct ContentView: View {
                     ConsentForm.presentPrivacyOptionsForm(from: nil) { _ in }
                 }
                 .buttonStyle(.bordered)
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var themesView: some View {
+        Group {
+            Button("Back") { screen = .decide }.buttonStyle(ThemedButton(theme: theme, prominent: false))
+            Text("Themes").font(.title.bold())
+            Text("Watch a short ad to unlock a theme.").font(.callout)
+            ForEach(Decider.themes, id: \.id) { t in
+                let open = model.unlocked.contains(t.id)
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach([t.background, t.accent, t.yes, t.no, t.text], id: \.self) { c in
+                            Circle().fill(Color(hex: c)).frame(width: 26, height: 26)
+                                .overlay(Circle().stroke(Color.gray.opacity(0.5)))
+                        }
+                    }
+                    Text(t.name).font(.headline)
+                    if open {
+                        Button(model.themeId == t.id ? "In use" : "Use") { model.select(t.id) }
+                            .buttonStyle(ThemedButton(theme: theme, prominent: model.themeId != t.id))
+                            .accessibilityIdentifier("use-\(t.id)")
+                    } else {
+                        Text("Locked").font(.callout).accessibilityIdentifier("locked-\(t.id)")
+                        Button(model.adLoading ? "Loading ad…" : "Watch ad to unlock") {
+                            model.watchAd(toUnlock: t.id)
+                        }
+                        .buttonStyle(ThemedButton(theme: theme))
+                        .disabled(model.adLoading)
+                        .accessibilityIdentifier("unlock-\(t.id)")
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(Color(hex: t.background))
+                .foregroundColor(Color(hex: t.text))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.gray.opacity(0.4)))
+            }
+            if !model.adMessage.isEmpty {
+                Text(model.adMessage).font(.callout).accessibilityIdentifier("admessage")
             }
         }
         .multilineTextAlignment(.center)
