@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const L = window.Logic;
-const api = window.api;
+const bridge = window.api;
 
 let data = { history: [], settings: L.normalizeSettings(null), beacon: null };
 let mode = 'yesno';
@@ -11,7 +11,7 @@ let timerEnd = 0;
 let timerTick = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const persist = () => api.save(data);
+const persist = () => bridge.save(data);
 
 // ---------- theme ----------
 function applyTheme() {
@@ -89,7 +89,7 @@ function renderCheckin() {
 
 function setFollowed(e, v) {
   e.followed = v;
-  api.cancel('checkin:' + e.time);
+  bridge.cancel('checkin:' + e.time);
   persist();
   renderStreak();
   renderCheckin();
@@ -99,7 +99,7 @@ function setFollowed(e, v) {
 function scheduleCheckin(e) {
   if (!data.settings.checkinReminder || e.followed !== null) return;
   const at = e.time + L.CHECKIN_MS;
-  if (at > Date.now() - 1000) api.schedule('checkin:' + e.time, at, 'Did you follow it?', `${e.question}: ${L.answerText(e)}`);
+  if (at > Date.now() - 1000) bridge.schedule('checkin:' + e.time, at, 'Did you follow it?', `${e.question}: ${L.answerText(e)}`);
 }
 
 // ---------- history ----------
@@ -182,7 +182,7 @@ function resetTimer() {
   clearInterval(timerTick);
   timerTick = null;
   timerEnd = 0;
-  api.cancel('timer');
+  bridge.cancel('timer');
   $('timer-start').hidden = false;
   $('timer-run').hidden = true;
   $('timer-done').hidden = true;
@@ -206,7 +206,7 @@ function startTimer() {
   $('timer-done').hidden = true;
   tickTimer();
   timerTick = setInterval(tickTimer, 250);
-  api.schedule('timer', timerEnd, 'Two minutes done', 'Keep going or stop, your call.');
+  bridge.schedule('timer', timerEnd, 'Two minutes done', 'Keep going or stop, your call.');
 }
 
 function stopTimer() {
@@ -278,7 +278,7 @@ async function run(quick) {
     $('source').textContent = 'Asking the beacon...';
     $('stale-note').hidden = true;
     $('lock-note').hidden = true;
-    const pulse = await api.fetchBeacon();
+    const pulse = await bridge.fetchBeacon();
     const now = Date.now();
     const stored = data.beacon;
     const stale = !!pulse && L.isStale(stored && stored.round, stored && stored.firstSeen, pulse.round, now);
@@ -362,11 +362,11 @@ function saveNudge() {
   data.settings.nudgeMinute = h * 60 + m;
   data.settings.dailyNudge = $('rem-nudge').checked;
   persist();
-  api.setNudge(data.settings.dailyNudge, data.settings.nudgeMinute);
+  bridge.setNudge(data.settings.dailyNudge, data.settings.nudgeMinute);
 }
 
 async function init() {
-  data = await api.load();
+  data = await bridge.load();
   data.settings = L.normalizeSettings(data.settings);
   applyTheme();
   renderStreak();
@@ -381,13 +381,13 @@ async function init() {
   $('gut-disappointed').addEventListener('click', () => setFeeling('disappointed'));
   $('timer-start').addEventListener('click', startTimer);
   $('timer-stop').addEventListener('click', stopTimer);
-  $('share-save').addEventListener('click', () => current && api.saveImage(shareImage()));
-  $('share-copy').addEventListener('click', () => current && api.copyImage(shareImage()));
+  $('share-save').addEventListener('click', () => current && bridge.saveImage(shareImage()));
+  $('share-copy').addEventListener('click', () => current && bridge.copyImage(shareImage()));
   $('rem-checkin').addEventListener('change', () => {
     data.settings.checkinReminder = $('rem-checkin').checked;
     persist();
     if (data.settings.checkinReminder) data.history.forEach(scheduleCheckin);
-    else data.history.forEach((e) => api.cancel('checkin:' + e.time));
+    else data.history.forEach((e) => bridge.cancel('checkin:' + e.time));
   });
   $('rem-nudge').addEventListener('change', saveNudge);
   $('nudge-time').addEventListener('change', saveNudge);
@@ -396,8 +396,8 @@ async function init() {
     persist();
     renderSettings();
   });
-  api.onQuickFlip(() => { showTab('decide'); run(true); });
-  api.onGoto((tab) => showTab(tab));
+  bridge.onQuickFlip(() => { showTab('decide'); run(true); });
+  bridge.onGoto((tab) => showTab(tab));
   data.history.forEach(scheduleCheckin);
   setInterval(renderCheckin, 30000);
   document.body.dataset.ready = '1';
