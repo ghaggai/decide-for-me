@@ -20,6 +20,13 @@ The first answer to a question stands for one hour. No re-rolling.
 
 Use it for small, reversible choices, not for money, health or safety.
 
+### Mac app v2
+
+Same features as the iPhone app except the phone-only ones: stale-beacon warning, pick one of 2 to 8
+options, gut-check, daily limit, 2-minute timer (local notification at zero when allowed), streak
+milestones, Quick flip (menu item Quick flip, Cmd+Shift+D) and four themes. All themes are free and
+there are no ads on the Mac (desktop ad networks are not practical). No haptics or shake on a Mac.
+
 ## Android app (in `android/`)
 
 Yes/no answer, 5-second countdown, check-in with streak, shareable image, and a banner ad on the
@@ -46,7 +53,16 @@ It uses Google's **test** ads. Before publishing:
 
 ## iPhone app (in `ios/`)
 
-Same features as Android. The Xcode project is generated from `project.yml` with
+Same v2 features as Android: stale-beacon warning, pick one of 2 to 8 options, gut-check, daily limit,
+2-minute timer with a local notification, streak milestones, haptic tick, flip animation, shake to ask,
+Quick flip (in-app button and the Siri / Shortcuts phrase "Flip with Decide For Me") and four themes.
+Non-default themes unlock by watching a rewarded ad (Google test id, `ADMOB_REWARDED_ID` in `project.yml`,
+loaded only after consent allows ads; if it fails to load the theme stays locked). Home-screen widgets are
+not built: they cannot be tested without a device.
+
+TODO (not built): a "Remove ads" purchase needs StoreKit products created in App Store Connect.
+
+The Xcode project is generated from `project.yml` with
 [XcodeGen](https://github.com/yonaskolb/XcodeGen), so it is never committed.
 
 On your Mac: `brew install xcodegen && xcodegen generate && open DecideForMe.xcodeproj`, then press Run.
@@ -55,7 +71,7 @@ Every push also builds it on a simulated iPhone and saves screenshots to the `sc
 It uses Google's **test** ads. To publish on the App Store:
 
 1. Join the Apple Developer Program (US$99 a year) and accept its agreements.
-2. Create an AdMob iOS app, then set `ADMOB_APP_ID` and `ADMOB_BANNER_ID` in `project.yml`.
+2. Create an AdMob iOS app, then set `ADMOB_APP_ID`, `ADMOB_BANNER_ID` and `ADMOB_REWARDED_ID` in `project.yml`.
 3. In Xcode, select your team under Signing, then Product > Archive > Distribute App.
 4. In App Store Connect: add screenshots, the privacy policy link and the privacy answers
    (data linked to you: none; data used to track you: none unless you add personalised ads).
