@@ -311,43 +311,48 @@ struct ContentView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Text("Streak: \(model.streak)").font(.callout)
-                if let milestone = Decider.milestoneText(model.streak) {
-                    Text(milestone).font(.callout.bold()).foregroundColor(Color(hex: theme.accent))
-                }
-                Text("Should I…").font(.title2.bold())
+                // Grouped: older versions of Swift allow at most 10 items in one list.
+                Group {
+                    Text("Streak: \(model.streak)").font(.callout)
+                    if let milestone = Decider.milestoneText(model.streak) {
+                        Text(milestone).font(.callout.bold()).foregroundColor(Color(hex: theme.accent))
+                    }
+                    Text("Should I…").font(.title2.bold())
 
-                Picker("Mode", selection: $model.mode) {
-                    Text("Yes or no").tag(Mode.yesno)
-                    Text("Pick one").tag(Mode.options)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 260)
+                    Picker("Mode", selection: $model.mode) {
+                        Text("Yes or no").tag(Mode.yesno)
+                        Text("Pick one").tag(Mode.options)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 260)
 
-                TextField(model.mode == .options ? "what to eat (optional)" : "skip breakfast", text: $model.question)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.title3)
-                    .focused($typing)
-                    .onSubmit { Task { await model.decide() } }
-
-                if model.mode == .yesno && model.question.isEmpty { suggestionChips }
-
-                if model.mode == .options {
-                    TextField("Options, separated by commas (2 to 8)", text: $model.optionsText)
+                    TextField(model.mode == .options ? "what to eat (optional)" : "skip breakfast", text: $model.question)
                         .textFieldStyle(.roundedBorder)
+                        .font(.title3)
+                        .focused($typing)
                         .onSubmit { Task { await model.decide() } }
                 }
 
-                HStack {
-                    Button(model.busy ? "Asking the universe…" : "Decide") {
-                        Task { await model.decide() }
+                Group {
+                    if model.mode == .yesno && model.question.isEmpty { suggestionChips }
+
+                    if model.mode == .options {
+                        TextField("Options, separated by commas (2 to 8)", text: $model.optionsText)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { Task { await model.decide() } }
                     }
-                    .buttonStyle(ThemedButton(theme: theme))
-                    .disabled(model.busy || !model.canDecide)
-                    Button("Quick flip") { Task { await model.decide(quick: true) } }
-                        .buttonStyle(ThemedButton(theme: theme, prominent: false))
-                        .disabled(model.busy)
+
+                    HStack {
+                        Button(model.busy ? "Asking the universe…" : "Decide") {
+                            Task { await model.decide() }
+                        }
+                        .buttonStyle(ThemedButton(theme: theme))
+                        .disabled(model.busy || !model.canDecide)
+                        Button("Quick flip") { Task { await model.decide(quick: true) } }
+                            .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                            .disabled(model.busy)
+                    }
                 }
 
                 result

@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test
         run: mkdir -p build && swiftc -o build/run-tests Sources/Decider.swift Tests/main.swift && ./build/run-tests
+      - name: Check screens work on older Swift (10-item limit)
+        run: python3 .github/scripts/count_viewbuilder.py
       - name: Build
         run: ./install.sh --build-only
       - name: Run the built app and screenshot it
