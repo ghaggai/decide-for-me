@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UserNotifications
 
@@ -31,6 +32,54 @@ enum Notifier {
         guard available else { return }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["timer"])
     }
+
+    /// Shows the system prompt the first time; does nothing once answered.
+    static func requestPermission() {
+        guard available else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    static func scheduleCheckIn(_ decision: Decision, after seconds: TimeInterval = 30 * 60) {
+        guard available else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Did you do it?"
+        content.body = "\(decision.label): \(decision.answerText). Open the app to check in."
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "checkin-\(decision.id)", content: content, trigger: trigger))
+    }
+
+    static func cancelCheckIn(_ decision: Decision) {
+        guard available else { return }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["checkin-\(decision.id)"])
+    }
+
+    static func cancelAllCheckIns() {
+        guard available else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            center.removePendingNotificationRequests(
+                withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix("checkin-") })
+        }
+    }
+
+    static func setNudge(enabled: Bool, minuteOfDay: Int) {
+        guard available else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["nudge"])
+        guard enabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "What are you putting off?"
+        content.body = "Ask the universe. It takes 10 seconds."
+        content.sound = .default
+        var time = DateComponents()
+        time.hour = minuteOfDay / 60
+        time.minute = minuteOfDay % 60
+        center.add(UNNotificationRequest(
+            identifier: "nudge", content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: true)))
+    }
 }
 
 enum Mode: String { case yesno, options }
@@ -57,6 +106,29 @@ final class Model: ObservableObject {
         didSet { UserDefaults.standard.set(themeId, forKey: "theme") }
     }
 
+    @Published var soundOn = UserDefaults.standard.object(forKey: "sound") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(soundOn, forKey: "sound") }
+    }
+    @Published var checkInReminders = UserDefaults.standard.object(forKey: "checkins") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(checkInReminders, forKey: "checkins")
+            if checkInReminders { Notifier.requestPermission() } else { Notifier.cancelAllCheckIns() }
+        }
+    }
+    @Published var dailyNudge = UserDefaults.standard.bool(forKey: "nudge") {
+        didSet {
+            UserDefaults.standard.set(dailyNudge, forKey: "nudge")
+            if dailyNudge { Notifier.requestPermission() }
+            Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
+        }
+    }
+    @Published var nudgeMinute = UserDefaults.standard.object(forKey: "nudgeMinute") as? Int ?? 9 * 60 {
+        didSet {
+            UserDefaults.standard.set(nudgeMinute, forKey: "nudgeMinute")
+            Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
+        }
+    }
+
     private let key = "history"
     private var countdown: Task<Void, Never>?
     private var timer: Task<Void, Never>?
@@ -66,6 +138,7 @@ final class Model: ObservableObject {
            let saved = try? JSONDecoder().decode([Decision].self, from: data) {
             history = saved
         }
+        Notifier.setNudge(enabled: dailyNudge, minuteOfDay: nudgeMinute)
     }
 
     var theme: ThemeSpec { Decider.theme(id: themeId) }
@@ -135,6 +208,8 @@ final class Model: ObservableObject {
         persist()
         current = made.decision
         busy = false
+        if soundOn { NSSound(named: "Glass")?.play() }
+        if checkInReminders { Notifier.scheduleCheckIn(made.decision) }
         startCountdown()
     }
 
@@ -146,7 +221,21 @@ final class Model: ObservableObject {
                 if Task.isCancelled { return }
             }
             count = "GO"
+            if checkInReminders { Notifier.requestPermission() }  // only after they have seen the answer
         }
+    }
+
+    func copyResult() {
+        guard let decision = current else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Decider.shareText(decision), forType: .string)
+    }
+
+    func clearHistory() {
+        Notifier.cancelAllCheckIns()
+        history = []
+        current = nil
+        persist()
     }
 
     func feel(_ value: String) {
@@ -157,6 +246,7 @@ final class Model: ObservableObject {
     }
 
     func checkIn(_ decision: Decision, followed: Bool) {
+        Notifier.cancelCheckIn(decision)
         history = history.map { var item = $0; if item.id == decision.id { item.followed = followed }; return item }
         if current?.id == decision.id { current?.followed = followed }
         persist()
@@ -213,6 +303,7 @@ struct ThemedButton: ButtonStyle {
 struct ContentView: View {
     @ObservedObject var model: Model
     @FocusState private var typing: Bool
+    @State private var confirmClear = false
 
     private var theme: ThemeSpec { model.theme }
     private var text: Color { Color(hex: theme.text) }
@@ -239,6 +330,8 @@ struct ContentView: View {
                     .font(.title3)
                     .focused($typing)
                     .onSubmit { Task { await model.decide() } }
+
+                if model.mode == .yesno && model.question.isEmpty { suggestionChips }
 
                 if model.mode == .options {
                     TextField("Options, separated by commas (2 to 8)", text: $model.optionsText)
@@ -275,7 +368,38 @@ struct ContentView: View {
         .background(Color(hex: theme.background))
         .preferredColorScheme(theme.dark ? .dark : .light)
         .frame(minWidth: 420, minHeight: 640)
-        .onAppear { typing = true }
+        .onAppear {
+            typing = true
+            // Used by the automated build to take a screenshot of a finished answer.
+            if let demo = UserDefaults.standard.string(forKey: "demoQuestion"), model.question.isEmpty {
+                model.question = demo
+                Task { await model.decide() }
+            }
+        }
+    }
+
+    private var suggestionChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(Decider.suggestions, id: \.self) { idea in
+                    Button(idea) { model.question = idea }
+                        .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                }
+            }
+        }
+    }
+
+    private var nudgeTime: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: model.nudgeMinute / 60, minute: model.nudgeMinute % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: {
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                model.nudgeMinute = (parts.hour ?? 9) * 60 + (parts.minute ?? 0)
+            }
+        )
     }
 
     @ViewBuilder private var result: some View {
@@ -296,6 +420,8 @@ struct ContentView: View {
                 if model.staleNote { Text(Decider.staleNote).font(.callout) }
                 Text(model.count).font(.title.bold())
                 Text(decision.source).font(.caption).opacity(0.75)
+                Button("Copy result") { model.copyResult() }
+                    .buttonStyle(ThemedButton(theme: theme, prominent: false))
 
                 if decision.timerEligible { timerView }
                 if model.count == "GO" || decision.feeling != nil { gutCheck(decision) }
@@ -333,7 +459,9 @@ struct ContentView: View {
 
     private var historyList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let summary = Decider.feelingSummary(model.history) { Text(summary).font(.callout.bold()) }
+            ForEach(Decider.insightLines(Decider.insights(model.history, now: Date())), id: \.self) {
+                Text($0).font(.callout.bold())
+            }
             ForEach(model.history.prefix(30)) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
@@ -374,8 +502,45 @@ struct ContentView: View {
                 }
                 .labelsHidden().frame(width: 130)
             }
+            Toggle("Sound when the answer arrives", isOn: $model.soundOn)
+            Toggle("Ask if I did it, 30 minutes later", isOn: $model.checkInReminders)
+            Toggle("Daily nudge", isOn: $model.dailyNudge)
+            if model.dailyNudge {
+                DatePicker("Nudge time", selection: nudgeTime, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.field).frame(maxWidth: 260)
+            }
+            if !model.history.isEmpty {
+                Button("Clear history") { confirmClear = true }
+                    .buttonStyle(ThemedButton(theme: theme, prominent: false))
+                    .confirmationDialog("Delete all history?", isPresented: $confirmClear) {
+                        Button("Delete", role: .destructive) { model.clearHistory() }
+                    }
+            }
         }
         .font(.callout)
+    }
+}
+
+/// The menu bar icon: flip from anywhere without opening the window.
+struct MenuContent: View {
+    @ObservedObject var model: Model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Quick flip") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            Task { await model.decide(quick: true) }
+        }
+        if let decision = model.current {
+            Text("\(decision.label): \(decision.answerText)")
+        }
+        Divider()
+        Button("Open Decide For Me") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Quit") { NSApplication.shared.terminate(nil) }
     }
 }
 
@@ -384,12 +549,15 @@ struct DecideForMeApp: App {
     @StateObject private var model = Model()
 
     var body: some Scene {
-        WindowGroup("Decide For Me") { ContentView(model: model) }
+        Window("Decide For Me", id: "main") { ContentView(model: model) }
             .commands {
                 CommandGroup(after: .newItem) {
                     Button("Quick flip") { Task { await model.decide(quick: true) } }
                         .keyboardShortcut("d", modifiers: [.command, .shift])
                 }
             }
+        MenuBarExtra("Decide For Me", systemImage: "checkmark.circle") {
+            MenuContent(model: model)
+        }
     }
 }

@@ -110,3 +110,28 @@ let old = try? JSONDecoder().decode([Decision].self, from: v1)
 check(old?.count == 2 && old?[0].kindName == "yesno" && old?[0].options == nil && old?[0].feeling == nil && old?[0].followed == true && old?[1].followed == nil, "v1 history decodes")
 let roundTrip = try? JSONDecoder().decode([Decision].self, from: JSONEncoder().encode([optMade.decision]))
 check(roundTrip?.first == optMade.decision, "v2 decision round-trips")
+
+// More Mac features
+do {
+    let now = Date()
+    func entry(_ followed: Bool?, _ feeling: String? = nil, daysAgo: Double = 0) -> Decision {
+        Decision(question: "q", yes: true, date: now.addingTimeInterval(-daysAgo * 86_400), source: "s",
+                 followed: followed, feeling: feeling)
+    }
+    // newest first
+    let sample = [entry(nil), entry(true, "relieved"), entry(true), entry(false, "disappointed"),
+                  entry(true), entry(true), entry(true, daysAgo: 9)]
+    let result = Decider.insights(sample, now: now)
+    check(result.total == 7 && result.checkedIn == 6 && result.followed == 5, "insights count check-ins")
+    check(result.thisWeek == 6, "insights count this week")
+    check(result.bestStreak == 3, "insights best streak (\(result.bestStreak))")
+    check(result.followRate == 83, "insights follow rate")
+    check(result.relieved == 1 && result.disappointed == 1, "insights feelings")
+    check(Decider.insightLines(Insights()).isEmpty, "no insight lines before any decision")
+    check(Decider.insightLines(result).contains("Followed through on 5 of 6 (83%)"), "insight line text")
+    check(Decider.suggestions.count >= 4 && Set(Decider.suggestions).count == Decider.suggestions.count, "suggestions are distinct")
+    let yes = Decision(question: "Skip breakfast?", yes: true, date: now, source: "s")
+    check(Decider.shareText(yes) == "Should I skip breakfast? The universe says YES.", "share text for yes/no")
+    let quick = Decision(question: "Quick flip", yes: false, date: now, source: "s", kind: "quick")
+    check(Decider.shareText(quick) == "Quick flip: the universe says NO.", "share text for quick flip")
+}

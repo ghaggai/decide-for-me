@@ -37,6 +37,10 @@ if [ "${1:-}" = "--build-only" ]; then exit 0; fi
 
 DEST="/Applications"
 [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
+# Close the old version if it is running, so it can be replaced.
+osascript -e 'tell application "Decide For Me" to quit' >/dev/null 2>&1 || true
+pkill -x DecideForMe >/dev/null 2>&1 || true
+sleep 1
 rm -rf "$DEST/Decide For Me.app"
 cp -R "$APP" "$DEST/"
 echo "Installed in $DEST"

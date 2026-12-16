@@ -3,6 +3,8 @@ on:
   push:
     paths: ['Sources/**', 'Tests/**', 'install.sh', '.github/workflows/build.yml']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   mac:
     runs-on: macos-latest
@@ -12,3 +14,24 @@ jobs:
         run: mkdir -p build && swiftc -o build/run-tests Sources/Decider.swift Tests/main.swift && ./build/run-tests
       - name: Build
         run: ./install.sh --build-only
+      - name: Run the built app and screenshot it
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          open -n "build/Decide For Me.app" --args -demoQuestion "skip breakfast"
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/shots/mac-1-answer.png"
+          pgrep -x DecideForMe && echo "APP RUNNING" || echo "APP NOT RUNNING"
+      - name: Save screenshots to the screenshots-mac branch
+        if: always()
+        run: |
+          ls "$RUNNER_TEMP"/shots/*.png >/dev/null 2>&1 || exit 0
+          cp -r "$RUNNER_TEMP/shots" "$RUNNER_TEMP/keep"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout -q --orphan screenshots-mac
+          git rm -rqf .
+          cp "$RUNNER_TEMP"/keep/*.png .
+          git add -- *.png
+          git commit -qm "Mac screenshots for ${GITHUB_SHA::7}"
+          git push -qf origin screenshots-mac

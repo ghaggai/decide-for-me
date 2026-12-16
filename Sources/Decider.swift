@@ -324,3 +324,66 @@ extension Decider {
         return MadeDecision(decision: decision, seen: newSeen, stale: stale)
     }
 }
+
+// MARK: - More Mac features: insights, suggestions, copy text
+
+struct Insights: Equatable {
+    var total = 0
+    var checkedIn = 0
+    var followed = 0
+    var thisWeek = 0
+    var relieved = 0
+    var disappointed = 0
+    var bestStreak = 0
+
+    /// Whole percent of checked-in decisions that were followed, or nil before any check-in.
+    var followRate: Int? {
+        checkedIn == 0 ? nil : Int((Double(followed) / Double(checkedIn) * 100).rounded())
+    }
+}
+
+extension Decider {
+    static let suggestions = [
+        "take a break", "go for a walk", "start the hard task now",
+        "skip the gym", "reply to that message", "order takeout",
+    ]
+
+    static func insights(_ history: [Decision], now: Date) -> Insights {
+        var result = Insights()
+        result.total = history.count
+        let answered = history.compactMap(\.followed)
+        result.checkedIn = answered.count
+        result.followed = answered.filter { $0 }.count
+        result.thisWeek = history.filter { now.timeIntervalSince($0.date) < 7 * 86_400 }.count
+        result.relieved = history.filter { $0.feeling == "relieved" }.count
+        result.disappointed = history.filter { $0.feeling == "disappointed" }.count
+        var run = 0
+        for followed in answered {
+            run = followed ? run + 1 : 0
+            result.bestStreak = max(result.bestStreak, run)
+        }
+        return result
+    }
+
+    static func insightLines(_ insights: Insights) -> [String] {
+        guard insights.total > 0 else { return [] }
+        var lines = ["\(insights.thisWeek) decided this week"]
+        if let rate = insights.followRate {
+            lines.append("Followed through on \(insights.followed) of \(insights.checkedIn) (\(rate)%)")
+        }
+        if insights.bestStreak > 0 { lines.append("Best streak: \(insights.bestStreak)") }
+        if insights.relieved + insights.disappointed > 0 {
+            lines.append("Relieved \(insights.relieved), disappointed \(insights.disappointed)")
+        }
+        return lines
+    }
+
+    /// Text for the clipboard.
+    static func shareText(_ decision: Decision) -> String {
+        let word = decision.yes ? "YES" : "NO"
+        if decision.isOptions { return "\(decision.label): the universe picked \(decision.chosenText)." }
+        if decision.isQuick { return "Quick flip: the universe says \(word)." }
+        let question = decision.question.trimmingCharacters(in: CharacterSet(charactersIn: "? "))
+        return "Should I \(question)? The universe says \(word)."
+    }
+}
