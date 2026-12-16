@@ -130,7 +130,7 @@ do {
     check(Decider.insightLines(Insights()).isEmpty, "no insight lines before any decision")
     check(Decider.insightLines(result).contains("Followed through on 5 of 6 (83%)"), "insight line text")
     check(Decider.suggestions.count >= 4 && Set(Decider.suggestions).count == Decider.suggestions.count, "suggestions are distinct")
-    let yes = Decision(question: "Skip breakfast?", yes: true, date: now, source: "s")
+    let yes = Decision(question: "skip breakfast?", yes: true, date: now, source: "s")
     check(Decider.shareText(yes) == "Should I skip breakfast? The universe says YES.", "share text for yes/no")
     let quick = Decision(question: "Quick flip", yes: false, date: now, source: "s", kind: "quick")
     check(Decider.shareText(quick) == "Quick flip: the universe says NO.", "share text for quick flip")
