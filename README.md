@@ -100,3 +100,11 @@ CI runs the tests, drives the real app under Xvfb with Playwright (screenshots g
 
 Not built (all platforms): the "Remove ads" purchase, which needs store products created in the
 Play and App Store consoles. TODO.
+
+## Updating the Mac app
+
+```
+git -C ~/decide-for-me pull && bash ~/decide-for-me/install.sh
+```
+
+This closes the running app, rebuilds it and replaces it in Applications. Your history and settings are kept.
